@@ -1,6 +1,9 @@
 export const editableFields=['title','type','position','parent_id','render_mode','preamble','tex'];
+export const privateRevisionSql=alias=>`(${alias}.render_mode='markdown' AND EXISTS (
+ SELECT 1 FROM settings WHERE key='private-markdown:'||${alias}.artifact AND value='1'))`;
 export const previousRevisionJoin=`LEFT JOIN revisions p ON p.id=(
- SELECT id FROM revisions WHERE document_id=r.document_id AND version<r.version ORDER BY version DESC LIMIT 1)`;
+ SELECT prior.id FROM revisions prior WHERE prior.document_id=r.document_id AND prior.version<r.version
+ AND NOT ${privateRevisionSql('prior')} ORDER BY prior.version DESC LIMIT 1)`;
 export const protectionEvent=`EXISTS (SELECT 1 FROM admin_actions a
  WHERE a.target_type='document' AND a.target_id=r.document_id
  AND a.action IN ('document.protect','document.unprotect')
@@ -46,7 +49,7 @@ export function groupDailyEdits(rows,pageId){
 export function pageHistory(db,id){
  const rows=db.prepare(`SELECT r.id,r.version,r.title,r.created,u.username,${movementColumns}
   FROM revisions r JOIN users u ON u.id=r.user_id ${previousRevisionJoin}
-  WHERE r.document_id=? AND ${visibleRevision} ORDER BY r.version DESC`).all(id);
+  WHERE r.document_id=? AND NOT ${privateRevisionSql('r')} AND ${visibleRevision} ORDER BY r.version DESC`).all(id);
  const movement=describeMovements(db);
  return groupDailyEdits(rows.map(row=>({...row,movement:movement(row)})),()=>id);
 }

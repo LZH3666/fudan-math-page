@@ -1,5 +1,5 @@
 import {DIFF_VERSION} from './dist/text-diff.js';
-import {movementColumns,previousRevisionJoin,protectionEvent,visibleRevision,describeMovements,groupDailyEdits} from './page-history.mjs';
+import {movementColumns,previousRevisionJoin,protectionEvent,visibleRevision,privateRevisionSql,describeMovements,groupDailyEdits} from './page-history.mjs';
 const labels={
  'create':'创建','update':'修改','archive':'移除','restore':'恢复','undo':'撤销','import':'导入','reorder':'调整顺序',
  'user.block':'封禁账号','user.unblock':'解除封禁','comment.hide':'隐藏评论','comment.restore':'恢复评论',
@@ -17,7 +17,9 @@ export function listRecent(db,before=0,options={}){
   FROM revisions r JOIN users u ON u.id=r.user_id JOIN documents d ON d.id=r.document_id JOIN courses c ON c.id=d.course_id
   ${previousRevisionJoin}
   LEFT JOIN revision_diff_stats m ON m.revision_id=r.id LEFT JOIN text_diff_cache s ON s.key=m.cache_key AND s.algorithm=?
-  WHERE r.version>0 AND ${visibleRevision} AND NOT ${protectionEvent}`).all(DIFF_VERSION)){
+  WHERE r.version>0 AND NOT ${privateRevisionSql('r')} AND ${visibleRevision} AND NOT ${protectionEvent}
+   AND NOT EXISTS (SELECT 1 FROM revisions skipped WHERE skipped.document_id=r.document_id
+    AND skipped.version<r.version AND skipped.version>coalesce(p.version,0) AND ${privateRevisionSql('skipped')})`).all(DIFF_VERSION)){
   const exact=r.status==='complete';
   events.push({source:'page',movement:movement(r),eventId:r.id,kind:'页面',action:r.summary|| (!r.previous_id?'创建页面':'编辑页面'),actor:r.username,created:r.created,targetId:r.document_id,targetTitle:r.is_course_home?r.course_title:r.title,courseTitle:r.course_title,summary:'',version:r.version,previousRevisionId:r.previous_id||null,previousVersion:r.previous_version??null,status:r.status==='exhausted'?'incomplete':r.status||'pending',exact,added:exact?r.added:null,removed:exact?r.removed:null,changed:exact?r.changed:null,canUndo:true});
  }

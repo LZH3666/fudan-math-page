@@ -4,12 +4,13 @@ import fs from 'node:fs';import path from 'node:path';import {spawn} from 'node:
 const root=path.dirname(fileURLToPath(import.meta.url)),fail=m=>Object.assign(new Error(m),{status:422}),hash=s=>createHash('sha256').update(s).digest('hex');
 export function rewriteGroupLinks(html,routes,formulaAnchorsByPage,{id,key,pageId}){
  return html.replace(/<a\b([^>]*?)\bhref="([^"]+)"([^>]*)>([\s\S]*?)<\/a\s*>/g,(all,before,address,after,content)=>{
+  if(/^https?:\/\//i.test(address))return all;
   const parts=address.split('#'),fragment=parts[1]?decodeURIComponent(parts[1]):'';
   const target=routes.get(parts[0]);
   const targetPage=parts[0]===''?pageId:target;
   if(fragment&&targetPage===pageId&&formulaAnchorsByPage.get(pageId)?.has(fragment)&&!/^https?:/i.test(address))return content;
   if(!target||target==='page'){if(id!=='page'&&address==='/markdown/'+key+'/books/group/')return '<a'+before+'href="/#/course/'+encodeURIComponent(id)+'"'+after+' target="_parent">'+content+'</a>';
-   if(/^\/#\/doc\/[a-zA-Z0-9-]+$/.test(address)||/^https?:\/\//.test(address)||/^\/(?:media|compiled)\/[a-f0-9]{64}\.pdf$/.test(address))return '<a'+before+'href="'+address+'"'+after+' target="_parent">'+content+'</a>';
+   if(/^\/#\/doc\/[a-zA-Z0-9-]+$/.test(address)||/^\/(?:media|compiled)\/[a-f0-9]{64}\.pdf$/.test(address))return '<a'+before+'href="'+address+'"'+after+' target="_parent">'+content+'</a>';
    return all}
   return '<a'+before+'href="/?mdDoc='+encodeURIComponent(target)+'&amp;mdAnchor='+encodeURIComponent(fragment)+'#/doc/'+encodeURIComponent(target)+'"'+after+' target="_parent">'+content+'</a>';
  });

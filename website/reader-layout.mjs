@@ -175,8 +175,23 @@ export function simplifyCollectedExamCover(html){
  });
  return html.slice(0,start)+cover+rest.slice(end);
 }
+function routeExternalReaderLinks(html){
+ const opening=/<a(?=[\s>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+ const attributes=/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g;
+ return html.replace(opening,anchor=>{
+  let href;
+  const stripped=anchor.replace(attributes,(attribute,name,quoted,single,unquoted)=>{
+   name=name.toLowerCase();
+   if(name==='href')href??=quoted??single??unquoted??'';
+   return name==='target'?'':attribute;
+  });
+  // Embedded readers allow user-initiated top navigation, but disallow popups.
+  return /^https?:\/\//i.test(href||'')?stripped.slice(0,-1).trimEnd()+' target="_parent">':anchor;
+ });
+}
 export function readingHTML(html,{parentPage=false,hideExamContents=false,collapseContents=false}={}){
  html=presentationHTML(html);
+ html=routeExternalReaderLinks(html);
  html=simplifyCollectedExamCover(html);
  // Cached collection directories can still carry old generated title suffixes
  // after a page rename. Correct their display without rewriting artifacts.

@@ -1,5 +1,6 @@
 import {readingHTML} from './reader-layout.mjs';
-import {editableFields,pageHistory} from './page-history.mjs';
+import {isUniversityExamArtifact} from './university-exam-toc.mjs';
+import {editableFields,pageHistory,privateRevisionSql} from './page-history.mjs';
 import {listRecent,undoRecent} from './recent-changes.mjs';
 import {createDiffCache} from './diff-cache.mjs';
 import {createDiscussion} from './discussion.mjs';
@@ -61,6 +62,8 @@ export function createApp({dbPath,test=false,dataDir,config=loadConfig(),mailer,
  const storageDir=dataDir|| (dbPath===':memory:'?fs.mkdtempSync(path.join(os.tmpdir(),'fudan-site-')):path.dirname(dbPath));
  const mediaPrivacy=db.prepare("SELECT 1 FROM settings WHERE key=? AND value='1'");
  const isPrivateMedia=name=>!!mediaPrivacy.get('private-media:'+name);
+ const isPrivateMarkdown=key=>!!mediaPrivacy.get('private-markdown:'+key);
+ const isPrivateRevision=r=>r?.render_mode==='markdown'&&isPrivateMarkdown(r.artifact);
  const compiler=providedCompiler||(config.compileMode==='isolated'?createIsolatedCompiler(storageDir,{...config.compileService,isPrivateMedia}):createCompiler(storageDir));
  const markdown=createMarkdownRenderer(storageDir);
  const identity=createAuth({db,config,mailer:mailer||createMailer(config,storageDir),clock});
@@ -96,7 +99,7 @@ export function createApp({dbPath,test=false,dataDir,config=loadConfig(),mailer,
   try{const parsed=JSON.parse(Buffer.concat(buffer).toString('utf8')||'{}');if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();return parsed}catch{throw problem(400,'请求内容格式不正确')}
  }
  function send(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))}
- const artifactAvailable=r=>r.render_mode==='latex'?/^[a-f0-9]{64}$/.test(r.artifact||'')&&fs.existsSync(path.join(compiler.output,r.artifact+'.pdf')):r.render_mode==='markdown'?/^[a-f0-9]{64}$/.test(r.artifact||'')&&fs.existsSync(path.join(markdown.output,r.artifact,'.complete')):true;
+ const artifactAvailable=r=>!isPrivateRevision(r)&&(r.render_mode==='latex'?/^[a-f0-9]{64}$/.test(r.artifact||'')&&fs.existsSync(path.join(compiler.output,r.artifact+'.pdf')):r.render_mode==='markdown'?/^[a-f0-9]{64}$/.test(r.artifact||'')&&fs.existsSync(path.join(markdown.output,r.artifact,'.complete')):true);
  const recentUndo=(source,eventId,actor,reason)=>undoRecent({db,source,eventId,actor,reason,transaction,document:doc,course,parentFor,revision,documentAction,audit,recordAction,fail:(status,message)=>{throw problem(status,message)},now,artifactAvailable});
  const govern=createGovernance({db,identity,body,send,recent:(before,options)=>{diffCache.refresh();return listRecent(db,before,options)},undoRecent:recentUndo});
  const discussion=createDiscussion({db,identity,body,send});
@@ -134,10 +137,10 @@ export function createApp({dbPath,test=false,dataDir,config=loadConfig(),mailer,
    if(p[0]!=='api'){
     if(p[0]==='markdown'&&['GET','HEAD'].includes(req.method)){
      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
-     if(!/^[a-f0-9]{64}$/.test(p[1]||''))throw problem(404,'页面不存在');
+     if(!/^[a-f0-9]{64}$/.test(p[1]||'')||isPrivateMarkdown(p[1]))throw problem(404,'页面不存在');
      const base=path.join(markdown.output,p[1],'public'),relative=p.slice(2).join('/')||'index.html';let target=path.resolve(base,relative);if(fs.existsSync(target)&&fs.statSync(target).isDirectory())target=path.join(target,'index.html');
      if(!target.startsWith(base+path.sep)||relative.includes('\0'))throw problem(404,'页面不存在');
-     const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'}[path.extname(target)]||'application/octet-stream';if(path.extname(target)==='.html'&&url.searchParams.get('readerLayout')==='1'){if(!fs.existsSync(target)||!fs.statSync(target).isFile())throw problem(404,'页面不存在');const collapseContents=relative==='books/page'&&!!db.prepare('SELECT 1 FROM documents WHERE id=? AND artifact=? AND archived=0').get('algebra-group-notes',p[1]);const content=Buffer.from(readingHTML(fs.readFileSync(target,'utf8'),{parentPage:url.searchParams.get('parentPage')==='1',hideExamContents:url.searchParams.get('hideExamContents')==='1',collapseContents}));res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-cache','Content-Length':content.length});return res.end(req.method==='HEAD'?undefined:content)}return publicFile(res,target,mime,req.method);
+     const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'}[path.extname(target)]||'application/octet-stream';if(path.extname(target)==='.html'&&url.searchParams.get('readerLayout')==='1'){if(!fs.existsSync(target)||!fs.statSync(target).isFile())throw problem(404,'页面不存在');const collapseContents=relative==='books/page'&&!!db.prepare('SELECT 1 FROM documents WHERE id=? AND artifact=? AND archived=0').get('algebra-group-notes',p[1]);const hideExamContents=url.searchParams.get('hideExamContents')==='1'||(relative==='books/page'&&isUniversityExamArtifact(db,p[1]));const content=Buffer.from(readingHTML(fs.readFileSync(target,'utf8'),{parentPage:url.searchParams.get('parentPage')==='1',collapseContents,hideExamContents}));res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-cache','Content-Length':content.length});return res.end(req.method==='HEAD'?undefined:content)}return publicFile(res,target,mime,req.method);
     }
     if(!['GET','HEAD'].includes(req.method))throw problem(405,'方法不允许');
     const base=p[0]==='pdfjs'?path.join(root,'node_modules','pdfjs-dist'):p[0]==='vendor'?path.join(root,'node_modules','katex','dist'):path.join(root,'dist');
@@ -241,7 +244,7 @@ export function createApp({dbPath,test=false,dataDir,config=loadConfig(),mailer,
     let d=doc(p[2]);
     if(req.method==='GET'&&p.length===3)return send(res,200,{document:d,course:course(d.course_id)});
     if(req.method==='GET'&&p[3]==='history'&&url.searchParams.get('daily')==='1')return send(res,200,{groups:pageHistory(db,d.id)});
-    if(req.method==='GET'&&p[3]==='history')return send(res,200,{revisions:db.prepare("SELECT r.id,r.version,r.title,'' AS summary,r.created,u.username FROM revisions r JOIN users u ON u.id=r.user_id WHERE document_id=? ORDER BY version DESC").all(d.id)});
+    if(req.method==='GET'&&p[3]==='history')return send(res,200,{revisions:db.prepare(`SELECT r.id,r.version,r.title,'' AS summary,r.created,u.username FROM revisions r JOIN users u ON u.id=r.user_id WHERE document_id=? AND NOT ${privateRevisionSql('r')} ORDER BY version DESC`).all(d.id)});
     if(req.method==='GET'&&p[3]==='diff'&&p.length===4){
      const from=url.searchParams.get('from'),to=url.searchParams.get('to')||'latest';
      const valid=x=>/^[1-9][0-9]{0,14}$/.test(x||'');
@@ -250,11 +253,12 @@ export function createApp({dbPath,test=false,dataDir,config=loadConfig(),mailer,
      const old=from==='0'?{id:0,version:0,title:'创建前（空正文）',tex:'',preamble:'',render_mode:d.render_mode}:find(from);
      const next=to==='latest'?d:find(to);
      if(!old||!next)throw problem(404,'版本不存在');
+     if(isPrivateRevision(old)||isPrivateRevision(next))throw problem(404,'版本不存在');
      const diff=diffCache.compare(old.tex,next.tex);
      const nextRevisionId=to==='latest'?db.prepare('SELECT id FROM revisions WHERE document_id=? AND version=?').get(d.id,d.version)?.id:next.id;
      return send(res,200,{old,next,diff,nextRevisionId:nextRevisionId||null});
     }
-    if(req.method==='GET'&&p[3]==='revisions'){const r=db.prepare('SELECT r.*,u.username FROM revisions r JOIN users u ON u.id=r.user_id WHERE r.document_id=? AND r.id=?').get(d.id,p[4]);if(!r)throw problem(404,'版本不存在');return send(res,200,{revision:r})}
+    if(req.method==='GET'&&p[3]==='revisions'){const r=db.prepare('SELECT r.*,u.username FROM revisions r JOIN users u ON u.id=r.user_id WHERE r.document_id=? AND r.id=?').get(d.id,p[4]);if(!r||isPrivateRevision(r))throw problem(404,'版本不存在');return send(res,200,{revision:r})}
     if(req.method==='GET'&&p[3]==='comments')return send(res,200,{comments:db.prepare('SELECT c.id,c.body,c.created,u.username FROM comments c JOIN users u ON u.id=c.user_id WHERE document_id=? AND c.hidden=0 ORDER BY c.id').all(d.id)});
     if(req.method==='POST'&&p[3]==='comments'){const u=requireUser(req);writable(d,u);const b=await body(req);writable(doc(d.id),u);db.prepare('INSERT INTO comments(document_id,user_id,body,created) VALUES(?,?,?,?)').run(d.id,u.id,text(b.body,'讨论内容',5000),now());return send(res,201,{ok:true})}
     if(req.method==='PUT'&&p.length===3){
@@ -274,7 +278,7 @@ export function createApp({dbPath,test=false,dataDir,config=loadConfig(),mailer,
     if(req.method==='POST'&&p[3]==='restore'){
      const u=requireUser(req);writable(d,u,true);const raw=await body(req);d=doc(p[2]);writable(d,u,true);
      if(version(raw.version)!==d.version)throw problem(409,'当前版本已变化，请刷新后恢复');
-     const r=db.prepare('SELECT * FROM revisions WHERE document_id=? AND id=?').get(d.id,raw.revisionId);if(!r)throw problem(404,'版本不存在');
+     const r=db.prepare('SELECT * FROM revisions WHERE document_id=? AND id=?').get(d.id,raw.revisionId);if(!r||isPrivateRevision(r))throw problem(404,'版本不存在');
      if(r.render_mode==='latex'&&(!/^[a-f0-9]{64}$/.test(r.artifact)||!fs.existsSync(path.join(compiler.output,r.artifact+'.pdf'))))throw problem(409,'此历史版本的 PDF 缺失，请维护者从备份恢复；当前版本未改变。');
      if(r.render_mode==='markdown'&&(!/^[a-f0-9]{64}$/.test(r.artifact)||!fs.existsSync(path.join(markdown.output,r.artifact,'.complete'))))throw problem(409,'此历史版本的Markdown产物缺失，当前版本未改变。');
      // Maintenance may move a page to a different course. Its immutable old

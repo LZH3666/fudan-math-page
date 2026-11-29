@@ -19,6 +19,16 @@
 
 仓库用于协作改进网站程序。课程资料、试卷和课程评价请在复旦数学资源库查看。
 
+## 站点更新
+
+### 2026 年 11 月 23–29 日
+
+- 代数拓扑讲义恢复了六章的顺序，补齐配图和交换图，校正了 CW 复形章节的编号。部分宽图可点击查看原图。[代数拓扑讲义](https://fdmathpage.com/#/doc/local-page-89ea7a42b3aacdb1abd42f9eff96b92d)
+- 大学物理 B（下）期中试卷补齐了 10 张图。[2024–2025 学年春季期中试卷](https://fdmathpage.com/#/doc/layout-exam-da292d07bb42f234a71ed2eef4b9db1e)
+- 微积分 A1 新增一套 2026—2027 秋期中试卷，另有三份同学期试卷修订。[新增试卷](https://fdmathpage.com/#/doc/calculus-a1-2026-midterm-20261123) · [微积分 A1 目录](https://fdmathpage.com/#/course/univ-calculus-ai)
+- 新增高等代数期中试卷和经典数学思想Ⅱ非欧几何部分的批注。[高等代数期中试卷](https://fdmathpage.com/#/doc/647bd684-c50e-4543-ab5f-2106b625063b) · [非欧几何批注](https://fdmathpage.com/#/doc/12324a3d-6596-4f03-9353-7fd500844e3f)
+- 另有数学分析 III 期中试卷、泛函分析补充习题、解析数论笔记和期末试卷更新。[数学分析试卷](https://fdmathpage.com/#/doc/4d436c9d-a27e-4548-bc4e-c5fb4b091be3) · [泛函分析习题](https://fdmathpage.com/#/doc/legacy-page-66ef11eda254854f89d37b7bbbdc5c87) · [解析数论笔记](https://fdmathpage.com/#/doc/local-page-27169331bc6e1e99b3906527e4639220) · [解析数论试卷](https://fdmathpage.com/#/doc/layout-exam-bf4d092843da6c2202290c227997d8ea)
+
 ## 源码与正式站
 
 正式站按功能分批发布，GitHub 上的源码用于公开协作。每次发布使用对应版本的构建产物，因此仓库与正式站的文件可能不同。
